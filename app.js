@@ -38,11 +38,23 @@ function Chart({id,bars,set,T,fc,lines}){const el=R(),o=R({});
 
 const api=async body=>{const r=await fetch("/.netlify/functions/api",{method:"POST",body:JSON.stringify(body)}),j=await r.json().catch(()=>({error:"Server not reachable"}));if(!r.ok||j.error)throw Object.assign(Error(j.error),{status:r.status});return j};
 const dur=ms=>{const m=Math.floor(Math.max(0,ms)/6e4),h=Math.floor(m/60);return h?`${h}h ${m%60}m`:`${m}m`};
+const PAIRS={frxXAUUSD:["XAU/USD",2,1,.3],frxEURUSD:["EUR/USD",5,1000,.00012],frxGBPUSD:["GBP/USD",5,1000,.00018],frxAUDUSD:["AUD/USD",5,1000,.00015],frxUSDJPY:["USD/JPY",3,1000,.015]};
+const manPnl=(t,p)=>t.e==null||!p?0:((t.d=="BUY"?p-t.e:t.e-p)-PAIRS[t.s][3])*PAIRS[t.s][2]/(t.s=="frxUSDJPY"?p:1);
+function useTicks(){const [px,setPx]=S({});E(()=>{let ws,timer,done=false;const open=()=>{ws=new WebSocket("wss://api.derivws.com/trading/v1/options/ws/public");
+  ws.onopen=()=>Object.keys(PAIRS).forEach(s=>ws.send(JSON.stringify({ticks:s,subscribe:1})));
+  ws.onmessage=e=>{const t=JSON.parse(e.data).tick;t&&setPx(p=>({...p,[t.symbol]:t.quote}))};
+  ws.onclose=()=>{if(!done)timer=setTimeout(open,3000)}};open();return()=>{done=true;clearTimeout(timer);ws.close()}},[]);return px}
+function Manual({px,list,call}){const [f,setF]=S({s:"frxXAUUSD",entry:"",tp:"",sl:""}),set=k=>e=>setF({...f,[k]:e.target.value});
+ const fmt=(s,v)=>v?v.toFixed(PAIRS[s][1]):"…",send=d=>call("open",{...f,d});
+ return html`<div class="c"><b>Manual trading</b><div><select value=${f.s} onChange=${e=>setF({s:e.target.value,entry:"",tp:"",sl:""})}>${Object.keys(PAIRS).map(s=>html`<option value=${s}>${PAIRS[s][0]}</option>`)}</select> Live: <b>${fmt(f.s,px[f.s])}</b></div>
+  <input type="number" step="any" placeholder="Entry point (blank = now)" value=${f.entry} onInput=${set("entry")}/><input type="number" step="any" placeholder="Take profit price" value=${f.tp} onInput=${set("tp")}/><input type="number" step="any" placeholder="Stop loss price" value=${f.sl} onInput=${set("sl")}/>
+  <div><button class="go" onClick=${()=>send("BUY")}>Buy</button><button class="halt" onClick=${()=>send("SELL")}>Sell</button></div>
+  <b>Current positions</b>${list.length?list.map(t=>html`<div key=${t.id}><b class=${t.d}>${t.d}</b> ${PAIRS[t.s][0]} ${t.e==null?`pending at ${fmt(t.s,t.entry)}`:`entry ${fmt(t.s,t.e)}`} · now ${fmt(t.s,px[t.s])} · TP ${t.tp||"—"} · SL ${t.sl||"—"} · P/L $${manPnl(t,px[t.s]).toFixed(2)} <button onClick=${()=>call("close",{id:t.id})}>${t.e==null?"Cancel":"Close"}</button></div>`):html`<div>None</div>`}</div>`}
 function Root(){const [token,setToken]=S(load("token","")),[name,setName]=S(""),[pass,setPass]=S(""),[err,setErr]=S("");
  const keep=t=>{save("token",t);setToken(t)},go=()=>api({action:"login",name,pass}).then(j=>{setPass("");setErr("");keep(j.token)}).catch(e=>setErr(e.message));
  if(token)return html`<${App} token=${token} logout=${()=>keep("")}/>`;
  return html`<div class="c"><h2>Emevine Gold Bot</h2><input placeholder="Username" value=${name} onInput=${e=>setName(e.target.value)}/><input type="password" placeholder="Password" value=${pass} onInput=${e=>setPass(e.target.value)} onKeyDown=${e=>e.key=="Enter"&&go()}/><button class="go" onClick=${go}>Log in</button><div class="down">${err}</div></div>`}
-function App({token,logout}){
+function App({token,logout}){const px=useTicks(),[,tick]=S(0);E(()=>{const t=setInterval(()=>tick(n=>n+1),1000);return()=>clearInterval(t)},[]);
  const [tf,setTf]=S(load("tf","15m")),[nonce,setNonce]=S(0),[tab,setTab]=S("Forecast"),[lines,setLines]=S(true),[sound,setSound]=S(false),[news,setNews]=S([]),[bot,setBot]=S(null),[user,setUser]=S(""),[err,setErr]=S(""),[risk,setRisk]=S(1),[now,setNow]=S(Date.now());
  const sym=SYM,{raw,htf,status,at}=useFeed(sym,tf,nonce),[g]=TF[tf];
  const bars=M(()=>agg(raw,g),[raw]),closed=bars.slice(0,-1),ready=closed.length>=60;
@@ -73,11 +85,13 @@ function App({token,logout}){
  ${!installed&&html`<button class="on" onClick=${install}>⬇ Install app</button>`}
  <button onClick=${logout}>Log out ${user}</button>
  <div class="c"><small>Paper balance · XAU/USD</small><b class="big" style=${{display:"block"}}>${money(bal)}</b>
+  <div>Gold live price: <b>${px.frxXAUUSD?px.frxXAUUSD.toFixed(2):"…"}</b> (auto-updating)</div>
   <button class="go" disabled=${!bot||bot.on} onClick=${()=>call("start",{tf})}>▶ Start</button><button class="halt" disabled=${!bot?.on} onClick=${()=>call("stop")}>■ Stop</button>
-  <div>${bot?.on?`🟢 Running on ${bot.tf}`:"⚪ Stopped"}: ${bot?bot.note:"Loading…"}</div><div class="down">${err}</div><small>Runs on the server. Entries on 1m or 5m, 15m 200 EMA trend. Trails from $1, keeps 70% of peak. No stop loss.</small></div>
- <div class="g">${card("Equity",money(bal+float),tone(float))}${card("Open P/L",money(float),tone(float))}${card("Closed trades",hist.length)}${card("Win rate (closed)",hist.length?Math.round(wins/hist.length*100)+"%":"—")}</div>
- ${open.map(t=>{const v=price?(t.d=="BUY"?price-t.e:t.e-price)-.3:0;return html`<div key=${t.id} class="c"><b class=${t.d}>${t.d}</b> at ${t.e.toFixed(2)}: <b class=${tone(v)}>${money(v)}</b> · ${dur(Date.now()-t.id)}${t.peak>=1?` · peak ${money(t.peak)}`:""} <button onClick=${()=>call("close",{id:t.id})}>Close</button></div>`})}
- ${hist.length>0&&html`<details class="c"><summary>Trade history</summary>${hist.slice(0,30).map(h=>html`<div key=${h.id}>${new Date(h.at).toLocaleString()} ${h.d} ${h.e.toFixed(2)} to ${h.x.toFixed(2)} <span class=${tone(h.v)}>${money(h.v)}</span> · ${dur(h.at-h.id)}</div>`)}<button disabled=${bot.on} onClick=${()=>confirm("Reset to $200 and clear history?")&&call("reset")}>Reset account</button></details>`}
+  <div>${bot?.on?`🟢 Running on ${bot.tf}`:"⚪ Stopped"}: ${bot?bot.note:"Loading…"}</div><div class="down">${err}</div><small>Runs on the server. Entries on 1m or 5m, 15m 200 EMA trend. Trails from $2, keeps 70% of peak. No stop loss.</small></div>
+ <div class="g">${card("Equity",money(bal+float+(bot?.man||[]).reduce((a,t)=>a+manPnl(t,px[t.s]),0)),tone(float))}${card("Open P/L",money(float),tone(float))}${card("Closed trades",hist.length)}${card("Win rate (closed)",hist.length?Math.round(wins/hist.length*100)+"%":"—")}</div>
+ ${open.map(t=>{const v=price?(t.d=="BUY"?price-t.e:t.e-price)-.3:0;return html`<div key=${t.id} class="c"><b class=${t.d}>${t.d}</b> at ${t.e.toFixed(2)}: <b class=${tone(v)}>${money(v)}</b> · ${dur(Date.now()-t.id)}${t.peak>=2?` · peak ${money(t.peak)}`:""} <button onClick=${()=>call("close",{id:t.id})}>Close</button></div>`})}
+ <${Manual} px=${px} list=${bot?.man||[]} call=${call}/>
+ ${hist.length>0&&html`<details class="c"><summary>Trade history</summary>${hist.slice(0,30).map(h=>html`<div key=${h.id}>${new Date(h.at).toLocaleString()} ${PAIRS[h.s||"frxXAUUSD"][0]} ${h.d} ${h.e.toFixed(PAIRS[h.s||"frxXAUUSD"][1])} to ${h.x.toFixed(PAIRS[h.s||"frxXAUUSD"][1])} <span class=${tone(h.v)}>${money(h.v)}</span> · ${dur(h.at-h.id)}</div>`)}<button disabled=${bot.on} onClick=${()=>confirm("Reset to $200 and clear history?")&&call("reset")}>Reset account</button></details>`}
  <div class="row">${Object.keys(TF).map(k=>html`<button key=${k} class=${k==tf?"on":""} onClick=${()=>setTf(k)}>${k}</button>`)}</div>
  <button onClick=${()=>setNonce(nonce+1)}>🔄</button><button class=${lines?"on":""} onClick=${()=>setLines(!lines)}>Overlays</button>
  <button class=${sound?"on":""} onClick=${()=>{window.Notification?.requestPermission();setSound(!sound)}}>🔔 Alerts</button>
