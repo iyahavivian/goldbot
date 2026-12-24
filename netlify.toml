@@ -1,0 +1,14 @@
+[build]
+  publish = "."
+
+[[redirects]]
+  from = "/api/news"
+  to = "https://nfs.faireconomy.media/ff_calendar_thisweek.json"
+  status = 200
+  force = true
+
+[build.environment]
+  NODE_VERSION = "22"
+
+[functions]
+  directory = "netlify/functions"
