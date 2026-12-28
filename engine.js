@@ -24,7 +24,7 @@ function reversal(a){const i=a.length-1,x=a[i],r=a[i-1],t=atr(a,i),c=a.map(v=>v.
  const {s,d,why,body,crt,tip}=best,dir=d>0?"BUY":"SELL",conf=Math.min(s,95);
  let set=null;if(conf>=75&&crt&&body>=.3){const pull=body>=1?.3:.5,entry=x.c-(x.c-x.o)*pull;set=levels(dir,tip-d*.2*t,entry,why,conf,"REVERSAL")}
  return{dir,conf,why,set}}
-function trend(a){const i=a.length-1,c=a.map(v=>v.c),p=c[i],e20=last(ema(c,20)),e50=last(ema(c,50)),e200=last(ema(c,200)),t=atr(a,i),st=a.slice(-200),H=[],L=[];
+function trend(a,scale=1){const i=a.length-1,c=a.map(v=>v.c),p=c[i],e20=last(ema(c,20)),e50=last(ema(c,50)),e200=last(ema(c,200)),t=atr(a,i),st=a.slice(-200),H=[],L=[];
  for(let k=3;k<st.length-3;k++){const w=st.slice(k-3,k+4);if(st[k].h==max(w.map(v=>v.h)))H.push(st[k].h);if(st[k].l==min(w.map(v=>v.l)))L.push(st[k].l)}
  let score=0;const why=[],add=(n,m)=>{score+=n;why.push(m)};
  if(p>e20&&e20>e50)add(2,"Price > EMA20 > EMA50");else if(p<e20&&e20<e50)add(-2,"Price < EMA20 < EMA50");else why.push("EMAs mixed");
@@ -32,14 +32,14 @@ function trend(a){const i=a.length-1,c=a.map(v=>v.c),p=c[i],e20=last(ema(c,20)),
  const h=H.slice(-3),l=L.slice(-3),structure=h.length<2||l.length<2?"Ranging":last(h)>h[0]&&last(l)>l[0]?"Bullish":last(h)<h[0]&&last(l)<l[0]?"Bearish":"Ranging";
  if(structure!="Ranging")add(structure=="Bullish"?2:-2,structure+" swing structure");
  const r=rsi(c,i);if(r>=70||(r<=45&&r>30))add(-1,"RSI "+r.toFixed(1));else if(r<=30||r>=55)add(1,"RSI "+r.toFixed(1));
- const near=(list,q)=>[...list].sort((x,y)=>Math.abs(x-q)-Math.abs(y-q)),cluster=v=>v.sort((x,y)=>x-y).filter((x,k,s)=>!k||(x-s[k-1])/x>.0012);
+ const near=(list,q)=>[...list].sort((x,y)=>Math.abs(x-q)-Math.abs(y-q)),cluster=v=>v.sort((x,y)=>x-y).filter((x,k,s)=>!k||(x-s[k-1])/x>.0012*scale);
  const sup=near(cluster([...L]).filter(v=>v<p),p).slice(0,3),res=near(cluster([...H]).filter(v=>v>p),p).slice(0,3);
- if(sup[0]&&(p-sup[0])/p<=.0025)add(1,"On support");if(res[0]&&(res[0]-p)/p<=.0025)add(-1,"On resistance");
+ if(sup[0]&&(p-sup[0])/p<=.0025*scale)add(1,"On support");if(res[0]&&(res[0]-p)/p<=.0025*scale)add(-1,"On resistance");
  let bo,so,bf,sf;for(let k=st.length-2;k>5;k--){const x=st[k],q=st[k-1],m=x.c-x.o;if(!bo&&m>1.4*t&&q.o>q.c)bo=q;if(!so&&m<-1.4*t&&q.c>q.o)so=q}
  for(let k=st.length-1;k>1;k--){if(!bf&&st[k].l>st[k-2].h)bf=[st[k-2].h,st[k].l];if(!sf&&st[k].h<st[k-2].l)sf=[st[k].h,st[k-2].l]}
- if(bo&&p>=bo.l&&p<=bo.h*1.002)add(1,"In bullish order block");if(so&&p>=so.l*.998&&p<=so.h)add(-1,"In bearish order block");
+ if(bo&&p>=bo.l&&p<=bo.h*(1+.002*scale))add(1,"In bullish order block");if(so&&p>=so.l*(1-.002*scale)&&p<=so.h)add(-1,"In bearish order block");
  if(bf&&p>=bf[0]&&p<=bf[1])add(1,"Filling bullish FVG");if(sf&&p>=sf[0]&&p<=sf[1])add(-1,"Filling bearish FVG");
- const eq=v=>v.some((x,k)=>v.some((y,j)=>j!=k&&Math.abs(x-y)/x<=.0008&&Math.abs(x-p)/p<=.003));
+ const eq=v=>v.some((x,k)=>v.some((y,j)=>j!=k&&Math.abs(x-y)/x<=.0008*scale&&Math.abs(x-p)/p<=.003*scale));
  if(eq(L))why.push("Equal lows nearby (liquidity)");if(eq(H))why.push("Equal highs nearby (liquidity)");
  const conf=score?Math.min(92,50+Math.abs(score)*6):50;let set=null;
  if(Math.abs(score)>=5){const up=score>0,rc=a.slice(-10),sl=up?Math.min(p-1.2*t,min(rc.map(v=>v.l))):Math.max(p+1.2*t,max(rc.map(v=>v.h)));set=levels(up?"BUY":"SELL",sl,p,why,conf,"TREND")}
